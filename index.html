@@ -903,14 +903,21 @@
     <div class="filters" id="statusFilters"></div>
 
     <hr class="section-divider">
-    <h3>Question Review by Unit</h3>
+    <h3>Question Review</h3>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
       <input type="text" id="chapterSearch" placeholder="🔍 Search by chapter name…"
         style="flex:1;min-width:180px;padding:9px 13px;border-radius:9px;border:1px solid var(--border);
                background:#0b1120;color:var(--text);font-family:'DM Sans',sans-serif;font-size:14px;" 
-        oninput="renderUnitReview()" />
+        oninput="renderActiveReview()" />
+      <div style="display:flex;gap:6px;">
+        <button class="btn" id="viewUnitBtn" onclick="switchReviewView('unit')"
+          style="font-size:13px;padding:8px 14px;">📚 Unit View</button>
+        <button class="btn" id="viewChapterBtn" onclick="switchReviewView('chapter')"
+          style="font-size:13px;padding:8px 14px;">📖 Chapter View</button>
+      </div>
     </div>
     <div id="unitReviewContainer"></div>
+    <div id="chapterReviewContainer" class="hidden"></div>
 
     <div class="bar-wrap" style="margin-top:18px;">
       <h3 style="margin-bottom:4px;">Time Per Question</h3>
@@ -1240,8 +1247,8 @@ function getDefaultQuestions() {
     // ── UNIT 5: Human Physiology ──
     { unit: "Human Physiology", chapter: "Breathing and Exchange of Gases",
       text: "Total Volume of air a person can inspire after forcible expiration is called as?",
-      options: ["Tidal volume","Expiratory capacity","Inspiratory capacity","Inspiratory Reserve Volume"],
-      answer: 3, type: "mcq",
+      options: ["Vital capacity","Expiratory capacity","Inspiratory capacity","Inspiratory Reserve Volume"],
+      answer: 0, type: "mcq",
       explanation: "Total volume of air a person can inspire after a forcible inspiration is called as Inspiratory Reserve Volume."
     },
     { unit: "Human Physiology", chapter: "Body Fluids and Circulation",
@@ -1533,7 +1540,7 @@ function getDefaultQuestions() {
       text: "Which of the following are diploid cells in spermatogenesis?",
       statements: ["(A) Spermatogonium","(B) Spermatid","(C) Primary spermatocyte","(D) Secondary spermatocyte","(E) Spermatozoa"],
       options: ["(A), (C) and (D)","(B), (C) and (E)","(A) and (C)","(A) and (D)"],
-      answer: 3,
+      answer: 2,
       explanation: "Spermatogonium and primary spermatocyte are usually diploid cells. Secondary spermatocyte, spermatozoa and the spermatid are all haploid cells."
     },
     { unit: "Reproduction", chapter: "Human Reproduction",
@@ -1663,7 +1670,7 @@ function refreshBankUI() {
 function buildOptionsGrid(opts, correctIdx) {
   const grid = document.getElementById("optionsGrid");
   grid.innerHTML = "";
-  const labels = ["A","B","C","D"];
+  const labels = ["1","2","3","4"];
   for (let i = 0; i < 4; i++) {
     const wrap = document.createElement("div");
     wrap.className = "opt-input-wrap";
@@ -2019,7 +2026,7 @@ function renderQuestion() {
   q.options.forEach((opt, i) => {
     const btn = document.createElement("button");
     btn.className = "option-btn" + (selectedAnswers[currentIndex] === i ? " selected" : "");
-    btn.textContent = `${["A","B","C","D"][i]}) ${opt}`;
+    btn.textContent = `${i + 1}) ${opt}`;
     btn.onclick = () => {
       selectedAnswers[currentIndex] = i;
       renderQuestion();
@@ -2071,7 +2078,7 @@ function renderResults() {
 
   renderStatusFilters(correct, incorrect, skipped);
   renderAnswerPie(correct, incorrect, skipped);
-  renderUnitReview();
+  switchReviewView('unit');
   renderTimeBars();
 }
 
@@ -2081,7 +2088,7 @@ function renderStatusFilters(c,i,s) {
     const btn = document.createElement("button");
     btn.className = "filter-chip" + (currentStatusFilter===k ? " active-chip" : "");
     btn.textContent = l;
-    btn.onclick = () => { currentStatusFilter=k; renderUnitReview(); renderStatusFilters(c,i,s); };
+    btn.onclick = () => { currentStatusFilter=k; renderActiveReview(); renderStatusFilters(c,i,s); };
     document.getElementById("statusFilters").appendChild(btn);
   });
 }
@@ -2096,6 +2103,171 @@ function renderAnswerPie(c,i,s) {
     <div class="legend-item"><span class="legend-dot" style="background:#b91c1c"></span>Incorrect: <strong>${i}</strong></div>
     <div class="legend-item muted">Attempted: ${attempted} / ${quizQuestions.length}${s?" (Skipped: "+s+")":""}</div>
   `;
+}
+
+let currentReviewView = "unit";
+
+function switchReviewView(view) {
+  currentReviewView = view;
+  const unitContainer = document.getElementById("unitReviewContainer");
+  const chapterContainer = document.getElementById("chapterReviewContainer");
+  const unitBtn = document.getElementById("viewUnitBtn");
+  const chapterBtn = document.getElementById("viewChapterBtn");
+
+  if (view === "unit") {
+    unitContainer.classList.remove("hidden");
+    chapterContainer.classList.add("hidden");
+    unitBtn.classList.add("primary");
+    chapterBtn.classList.remove("primary");
+    renderUnitReview();
+  } else {
+    unitContainer.classList.add("hidden");
+    chapterContainer.classList.remove("hidden");
+    unitBtn.classList.remove("primary");
+    chapterBtn.classList.add("primary");
+    renderChapterView();
+  }
+}
+
+function renderActiveReview() {
+  if (currentReviewView === "unit") renderUnitReview();
+  else renderChapterView();
+}
+
+function renderChapterView() {
+  const search = (document.getElementById("chapterSearch")?.value || "").toLowerCase().trim();
+  const container = document.getElementById("chapterReviewContainer");
+  container.innerHTML = "";
+
+  // Group all questions by chapter
+  const chapters = {};
+  quizQuestions.forEach((q, idx) => {
+    const ch = q.chapter || "General";
+    if (!chapters[ch]) chapters[ch] = [];
+    chapters[ch].push(idx);
+  });
+
+  // Build chapter stats and sort worst accuracy first
+  let chapterEntries = Object.entries(chapters).map(([chName, idxs]) => {
+    const correct = idxs.filter(i => evaluateStatus(i) === "correct").length;
+    const incorrect = idxs.filter(i => evaluateStatus(i) === "incorrect").length;
+    const skipped = idxs.filter(i => evaluateStatus(i) === "skipped").length;
+    const pct = idxs.length ? Math.round((correct / idxs.length) * 100) : 0;
+    return { chName, idxs, correct, incorrect, skipped, pct };
+  });
+
+  // Filter by search
+  if (search) chapterEntries = chapterEntries.filter(e => e.chName.toLowerCase().includes(search));
+
+  // Filter by status — only show chapters with matching questions
+  if (currentStatusFilter !== "all") {
+    chapterEntries = chapterEntries.filter(e =>
+      e.idxs.some(i => evaluateStatus(i) === currentStatusFilter)
+    );
+  }
+
+  // Sort by accuracy ascending (worst first)
+  chapterEntries.sort((a, b) => a.pct - b.pct);
+
+  if (!chapterEntries.length) {
+    container.innerHTML = `<div class="muted" style="padding:20px;text-align:center;">No chapters match this filter.</div>`;
+    return;
+  }
+
+  chapterEntries.forEach(({ chName, idxs, correct, incorrect, skipped, pct }) => {
+    const filtered = idxs.filter(idx =>
+      currentStatusFilter === "all" || evaluateStatus(idx) === currentStatusFilter
+    );
+
+    const pctColor = pct >= 80 ? "var(--good)" : pct >= 50 ? "var(--skip)" : "var(--bad)";
+    const headerBg = pct >= 80 ? "#052e16" : pct >= 50 ? "#1c1a02" : "#2d0a0a";
+    const headerBorder = pct >= 80 ? "#166534" : pct >= 50 ? "#a16207" : "#991b1b";
+
+    const chBlock = document.createElement("div");
+    chBlock.className = "unit-block";
+    chBlock.style.borderColor = headerBorder;
+    chBlock.style.marginBottom = "10px";
+
+    const chHeader = document.createElement("div");
+    chHeader.className = "unit-header";
+    chHeader.style.background = headerBg;
+    chHeader.style.borderBottom = `1px solid ${headerBorder}`;
+    chHeader.innerHTML = `
+      <div>
+        <div class="unit-title">📖 ${chName}</div>
+        <div class="unit-stats">
+          <span class="good">✓ ${correct}</span>
+          <span class="bad">✗ ${incorrect}</span>
+          <span class="skip">— ${skipped}</span>
+          <span style="font-weight:700;color:${pctColor};">${pct}%</span>
+          <span>${idxs.length} questions</span>
+        </div>
+      </div>
+      <span class="unit-chevron open">▶</span>`;
+
+    const chBody = document.createElement("div");
+
+    chHeader.onclick = () => {
+      const chevron = chHeader.querySelector(".unit-chevron");
+      const isOpen = chevron.classList.contains("open");
+      chevron.classList.toggle("open", !isOpen);
+      chBody.style.display = isOpen ? "none" : "block";
+    };
+
+    const listEl = document.createElement("div");
+    listEl.className = "review-list";
+    listEl.style.borderRadius = "0 0 12px 12px";
+    listEl.style.border = "none";
+    listEl.style.borderTop = `1px solid ${headerBorder}`;
+
+    filtered.forEach(idx => {
+      const q = quizQuestions[idx];
+      const status = evaluateStatus(idx);
+      const ua = selectedAnswers[idx];
+      const cssClass = status === "correct" ? "good" : status === "incorrect" ? "bad" : "skip";
+
+      let extraHTML = "";
+      if (q.type === "statements" && q.statements?.length) {
+        extraHTML = `<div class="question-extra" style="margin:8px 0;">${q.statements.map(s => `<div class="question-extra-row">${s}</div>`).join("")}</div>`;
+      } else if (q.type === "assertion-reason" && q.assertion) {
+        extraHTML = `<div class="question-extra" style="margin:8px 0;">
+          <div class="question-extra-row"><strong>Assertion:</strong> ${q.assertion}</div>
+          <div class="question-extra-row"><strong>Reason:</strong> ${q.reason}</div>
+        </div>`;
+      } else if (q.type === "match" && q.columnA?.length) {
+        const rows = q.columnA.map((a, i) => `<tr><td>${a}</td><td>${q.columnB[i] || ""}</td></tr>`).join("");
+        extraHTML = `<div class="question-extra" style="margin:8px 0;"><table class="match-table"><thead><tr><th>Column I</th><th>Column II</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      }
+
+      const node = document.createElement("div");
+      node.className = "review-item";
+      node.innerHTML = `
+        <div class="q-stem">Q${idx + 1} <span class="muted">(${q.chapter})</span> — ${q.text}</div>
+        ${extraHTML}
+        ${q.image ? `<img src="${q.image}" class="review-img" alt="Q image" />` : ""}
+        <div style="margin-top:8px;">
+          ${q.options.map((opt, i) => `
+            <div style="padding:5px 8px;margin:3px 0;border-radius:6px;font-size:13px;
+              background:${i === q.answer ? "#052e16" : ua === i && ua !== q.answer ? "#2d0a0a" : "#1f2937"};
+              border:1px solid ${i === q.answer ? "#166534" : ua === i && ua !== q.answer ? "#991b1b" : "var(--border)"};
+              color:${i === q.answer ? "#86efac" : ua === i && ua !== q.answer ? "#fca5a5" : "var(--text)"};">
+              ${i + 1}) ${opt}
+              ${i === q.answer ? " ✓" : ""}${ua === i && ua !== q.answer ? " ✗ (your answer)" : ""}
+              ${ua === i && ua === q.answer ? " ✓ (your answer)" : ""}
+            </div>`).join("")}
+        </div>
+        <div class="${cssClass}" style="margin-top:8px;">Status: ${status}</div>
+        <div class="muted" style="margin-top:2px;font-size:12px;">Time: ${formatSec(timeSpent[idx])}</div>
+        ${q.explanation ? `<div class="explanation-box"><span class="explanation-label">💡 Explanation</span>${q.explanation}</div>` : ""}
+      `;
+      listEl.appendChild(node);
+    });
+
+    chBody.appendChild(listEl);
+    chBlock.appendChild(chHeader);
+    chBlock.appendChild(chBody);
+    container.appendChild(chBlock);
+  });
 }
 
 function renderUnitReview() {
@@ -2248,7 +2420,7 @@ function renderUnitReview() {
                 background:${i===q.answer?'#052e16':ua===i&&ua!==q.answer?'#2d0a0a':'#1f2937'};
                 border:1px solid ${i===q.answer?'#166534':ua===i&&ua!==q.answer?'#991b1b':'var(--border)'};
                 color:${i===q.answer?'#86efac':ua===i&&ua!==q.answer?'#fca5a5':'var(--text)'};">
-                ${["A","B","C","D"][i]}) ${opt}
+                ${i + 1}) ${opt}
                 ${i===q.answer?' ✓':''}${ua===i&&ua!==q.answer?' ✗ (your answer)':''}
                 ${ua===i&&ua===q.answer?' ✓ (your answer)':''}
               </div>`).join("")}
@@ -2362,3 +2534,4 @@ updateStartTab();
 </script>
 </body>
 </html>
+
